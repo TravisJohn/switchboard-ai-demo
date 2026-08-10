@@ -1,98 +1,72 @@
-# vinext-starter
+# Switchboard AI Demo
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+Switchboard is a private, interactive sales demo for showing service businesses
+how an AI receptionist could turn one company profile into a consistent website,
+chat, voice, booking, and lead-qualification experience.
 
-## Prerequisites
+The included example is Harbour & Pine Plumbing, a fictional Sydney plumbing
+business. The product is currently a proof of concept: it demonstrates the full
+experience without contacting customers or creating real appointments.
 
-- Node.js `>=22.13.0`
+## What is included
 
-## Quick Start
+- An editable company setup workspace
+- A branded client-facing website preview
+- A guided AI chat demonstration
+- An AI phone-call preview
+- Lead qualification scores and summaries
+- A lead inbox with sample enquiries
+- Responsive layouts for desktop, tablet, and mobile
+- Browser-local persistence for the published company profile
+- Product-specific Open Graph and X preview metadata
+
+## Current boundaries
+
+- Website import is simulated and does not fetch the entered URL.
+- Chat and voice conversations are scripted demonstrations.
+- Publishing saves the company profile only in the current browser.
+- Leads created during the chat exist only for the current browser session.
+- No calls, messages, CRM records, or appointments are created.
+- D1 and R2 are not enabled.
+
+## Local development
+
+Requires Node.js 22.13.0 or newer.
 
 ```bash
 npm install
 npm run dev
-npm run build
 ```
 
-This starter does not use `wrangler.jsonc`.
+The development server prints the local URL when it starts.
 
-## Included Shape
+## Validation
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
-
-## Workspace Auth Headers
-
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
+```bash
+npm run lint
+npm test
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+`npm test` creates a production build and verifies the rendered Switchboard
+workspace, the interactive demo surfaces, responsive styling, metadata, and
+removal of the disposable starter preview.
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
+## Project structure
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
+- `app/page.tsx`: product UI and prototype interactions
+- `app/globals.css`: product styling and responsive layouts
+- `app/layout.tsx`: page and social-sharing metadata
+- `public/og.png`: social-sharing preview image
+- `tests/rendered-html.test.mjs`: build and rendered-output checks
+- `.openai/hosting.json`: Sites project configuration
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
+The reusable authentication and optional D1 starter helpers remain available
+for the later production stages, but the current product UI does not use them.
 
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
+## Next production stages
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+1. Persist companies and leads in D1.
+2. Replace simulated website import with reviewed extraction.
+3. Connect chat to a real AI service and business knowledge base.
+4. Integrate booking, lead notifications, and CRM destinations.
+5. Add telephony, consent handling, access control, and monitoring.

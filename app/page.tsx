@@ -122,19 +122,23 @@ export default function Home() {
   const hasChanges = JSON.stringify(draft) !== JSON.stringify(published);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem("switchboard-published");
-      if (stored) {
-        const parsed = JSON.parse(stored) as CompanyProfile;
-        setDraft(parsed);
-        setPublished(parsed);
+    const restoreBrowserState = window.setTimeout(() => {
+      try {
+        const stored = window.localStorage.getItem("switchboard-published");
+        if (stored) {
+          const parsed = JSON.parse(stored) as CompanyProfile;
+          setDraft(parsed);
+          setPublished(parsed);
+        }
+        if (new URLSearchParams(window.location.search).get("view") === "demo") {
+          setSection("demo");
+        }
+      } catch {
+        // The in-memory prototype remains fully usable if storage is unavailable.
       }
-      if (new URLSearchParams(window.location.search).get("view") === "demo") {
-        setSection("demo");
-      }
-    } catch {
-      // The in-memory prototype remains fully usable if storage is unavailable.
-    }
+    }, 0);
+
+    return () => window.clearTimeout(restoreBrowserState);
   }, []);
 
   useEffect(() => {
