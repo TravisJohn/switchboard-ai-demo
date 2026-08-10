@@ -60,6 +60,10 @@ test("contains the complete interactive demo surfaces", async () => {
   assert.match(page, /navigator\.clipboard\.writeText\(link\)/);
   assert.match(css, /@media \(max-width: 1100px\)/);
   assert.match(css, /@media \(max-width: 760px\)/);
+  assert.match(css, /Readability pass/);
+  assert.match(css, /\.field-grid input,[\s\S]*?font-size: 14px/);
+  assert.match(css, /\.message p \{ font-size: 14px/);
+  assert.match(css, /\.public-services p \{ min-height: 66px; font-size: 14px/);
 });
 
 test("has product metadata and no disposable starter preview", async () => {
