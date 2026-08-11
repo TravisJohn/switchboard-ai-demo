@@ -71,6 +71,8 @@ storage migration practical.
 
 ## Next production stages
 
+See [TODO.md](TODO.md) for the detailed staged roadmap and completion criteria.
+
 1. Replace simulated website import with reviewed extraction.
 2. Connect chat to a real AI service and business knowledge base.
 3. Integrate booking, lead notifications, and CRM destinations.
