@@ -1,101 +1,26 @@
 "use client";
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import {
+  initialLeads,
+  starterProfile,
+  type CompanyProfile,
+  type CompanyRecord,
+  type Lead,
+  type WorkspaceSnapshot,
+} from "../lib/workspace";
 
 type Section = "admin" | "demo" | "leads";
 
-type CompanyProfile = {
-  id: string;
-  sourceUrl: string;
-  name: string;
-  shortName: string;
-  headline: string;
-  subheading: string;
-  phone: string;
-  email: string;
-  primaryColor: string;
-  serviceArea: string;
-  hours: string;
-  services: string[];
-  greeting: string;
+const fallbackCompany: CompanyRecord = {
+  key: "company-harbour-pine",
+  profile: starterProfile,
+  published: starterProfile,
+  isLive: true,
+  leadCount: initialLeads.length,
+  updatedAt: new Date(0).toISOString(),
+  publishedAt: null,
 };
-
-type Lead = {
-  id: string;
-  name: string;
-  initials: string;
-  request: string;
-  suburb: string;
-  fit: "Strong fit" | "Possible fit";
-  score: number;
-  channel: "AI chat" | "AI phone";
-  time: string;
-  booking: string;
-  summary: string;
-};
-
-const starterProfile: CompanyProfile = {
-  id: "harbour-pine-plumbing",
-  sourceUrl: "https://harbourandpine.example.com.au",
-  name: "Harbour & Pine Plumbing",
-  shortName: "H&P",
-  headline: "Sydney plumbing, without the runaround.",
-  subheading:
-    "Straight answers, tidy workmanship and licensed plumbers across Parramatta and Sydney's inner west.",
-  phone: "(02) 9XXX XXXX",
-  email: "hello@harbourandpine.com.au",
-  primaryColor: "#075e62",
-  serviceArea: "Parramatta, Inner West and surrounding suburbs",
-  hours: "Mon-Fri 7am-6pm, emergency support 24/7",
-  services: ["Emergency plumbing", "Blocked drains", "Hot water systems"],
-  greeting:
-    "G'day, you've reached Harbour & Pine's AI receptionist. I can help work out what you need and find a suitable appointment.",
-};
-
-const initialLeads: Lead[] = [
-  {
-    id: "L-1042",
-    name: "Amelia Hart",
-    initials: "AH",
-    request: "Burst pipe",
-    suburb: "Westmead",
-    fit: "Strong fit",
-    score: 96,
-    channel: "AI phone",
-    time: "10:42am",
-    booking: "Today, 2:30pm",
-    summary:
-      "Residential burst pipe. Water is isolated and the customer is available this afternoon.",
-  },
-  {
-    id: "L-1041",
-    name: "Noah Chen",
-    initials: "NC",
-    request: "Hot water repair",
-    suburb: "Newington",
-    fit: "Strong fit",
-    score: 88,
-    channel: "AI chat",
-    time: "9:18am",
-    booking: "Tomorrow, 9:00am",
-    summary:
-      "Gas hot water system is producing lukewarm water. No leak or immediate safety concern reported.",
-  },
-  {
-    id: "L-1040",
-    name: "Sienna Brooks",
-    initials: "SB",
-    request: "Bathroom renovation",
-    suburb: "Ryde",
-    fit: "Possible fit",
-    score: 64,
-    channel: "AI chat",
-    time: "Yesterday",
-    booking: "Callback requested",
-    summary:
-      "Early-stage renovation enquiry outside the standard service area. Human review recommended.",
-  },
-];
 
 function BrandMark({ compact = false }: { compact?: boolean }) {
   return (
@@ -109,36 +34,32 @@ function BrandMark({ compact = false }: { compact?: boolean }) {
 
 export default function Home() {
   const [section, setSection] = useState<Section>("admin");
+  const [companies, setCompanies] = useState<CompanyRecord[]>([fallbackCompany]);
+  const [activeKey, setActiveKey] = useState(fallbackCompany.key);
   const [draft, setDraft] = useState<CompanyProfile>(starterProfile);
   const [published, setPublished] = useState<CompanyProfile>(starterProfile);
   const [isLive, setIsLive] = useState(true);
   const [imported, setImported] = useState(false);
   const [toast, setToast] = useState("");
+  const [busy, setBusy] = useState(false);
   const [leads, setLeads] = useState<Lead[]>(initialLeads);
   const [selectedLead, setSelectedLead] = useState<Lead>(initialLeads[0]);
   const [chatOpen, setChatOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
 
   const hasChanges = JSON.stringify(draft) !== JSON.stringify(published);
+  const savedProfile = companies.find((company) => company.key === activeKey)?.profile ?? starterProfile;
+  const isDirty = JSON.stringify(draft) !== JSON.stringify(savedProfile);
 
   useEffect(() => {
-    const restoreBrowserState = window.setTimeout(() => {
-      try {
-        const stored = window.localStorage.getItem("switchboard-published");
-        if (stored) {
-          const parsed = JSON.parse(stored) as CompanyProfile;
-          setDraft(parsed);
-          setPublished(parsed);
-        }
-        if (new URLSearchParams(window.location.search).get("view") === "demo") {
-          setSection("demo");
-        }
-      } catch {
-        // The in-memory prototype remains fully usable if storage is unavailable.
-      }
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("view") === "demo") setSection("demo");
+      void loadWorkspace(params.get("company") ?? undefined);
     }, 0);
-
-    return () => window.clearTimeout(restoreBrowserState);
+    return () => window.clearTimeout(timer);
+    // The first load intentionally uses the company and view from the incoming URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -153,6 +74,69 @@ export default function Home() {
       const suffix = next === "demo" ? `?company=${published.id}&view=demo` : "";
       window.history.replaceState({}, "", `${window.location.pathname}${suffix}`);
     }
+  }
+
+  function applySnapshot(snapshot: WorkspaceSnapshot) {
+    setCompanies(snapshot.companies);
+    setActiveKey(snapshot.company.key);
+    setDraft(snapshot.company.profile);
+    setPublished(snapshot.company.published);
+    setIsLive(snapshot.company.isLive);
+    setLeads(snapshot.leads);
+    setSelectedLead(snapshot.leads[0] ?? initialLeads[0]);
+    setImported(false);
+  }
+
+  async function loadWorkspace(company?: string) {
+    setBusy(true);
+    try {
+      const suffix = company ? `?company=${encodeURIComponent(company)}` : "";
+      const response = await fetch(`/api/workspace${suffix}`, { cache: "no-store" });
+      const data = (await response.json()) as WorkspaceSnapshot & { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Unable to load the demo workspace.");
+      applySnapshot(data);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Unable to load the demo workspace.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function workspaceAction(
+    action: "create" | "save" | "publish" | "duplicate" | "delete" | "reset" | "add-lead",
+    payload: { profile?: CompanyProfile; lead?: Lead } = {},
+  ) {
+    const response = await fetch("/api/workspace", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, key: activeKey, ...payload }),
+    });
+    const data = (await response.json()) as WorkspaceSnapshot & { error?: string };
+    if (!response.ok) throw new Error(data.error ?? "The workspace could not be updated.");
+    applySnapshot(data);
+    return data;
+  }
+
+  async function runAction(
+    action: "create" | "save" | "publish" | "duplicate" | "delete" | "reset",
+    successMessage: string,
+  ) {
+    setBusy(true);
+    try {
+      await workspaceAction(action, action === "save" || action === "publish" ? { profile: draft } : {});
+      setToast(successMessage);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "The workspace could not be updated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function selectCompany(key: string) {
+    if (key === activeKey) return;
+    if (isDirty && !window.confirm("Discard the unsaved edits and switch company?")) return;
+    await loadWorkspace(key);
+    window.history.replaceState({}, "", window.location.pathname);
   }
 
   function updateProfile<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) {
@@ -174,14 +158,29 @@ export default function Home() {
   }
 
   function launchCompany() {
-    setPublished(draft);
-    setIsLive(true);
-    try {
-      window.localStorage.setItem("switchboard-published", JSON.stringify(draft));
-    } catch {
-      // Publishing still updates the current demo session.
-    }
-    setToast(hasChanges ? "Live demo updated everywhere" : "Demo is live and ready to share");
+    void runAction("publish", hasChanges ? "Live demo updated everywhere" : "Demo is live and ready to share");
+  }
+
+  function saveCompany() {
+    void runAction("save", "Company draft saved securely");
+  }
+
+  function createCompany() {
+    void runAction("create", "New company profile created");
+  }
+
+  function duplicateCompany() {
+    void runAction("duplicate", "Company and sample leads duplicated");
+  }
+
+  function deleteCompany() {
+    if (!window.confirm(`Delete ${draft.name} and its ${leads.length} sample leads? This cannot be undone.`)) return;
+    void runAction("delete", "Company profile deleted");
+  }
+
+  function resetCompany() {
+    if (!window.confirm(`Reset ${draft.name} to its original profile and sample leads?`)) return;
+    void runAction("reset", "Company demo reset to its original sample state");
   }
 
   async function copyDemoLink() {
@@ -197,6 +196,38 @@ export default function Home() {
   function addLead(lead: Lead) {
     setLeads((current) => [lead, ...current.filter((item) => item.id !== lead.id)]);
     setSelectedLead(lead);
+    void workspaceAction("add-lead", { lead }).then(
+      () => setToast("Sample lead saved to this company"),
+      (error: unknown) => setToast(error instanceof Error ? error.message : "The sample lead could not be saved."),
+    );
+  }
+
+  function download(filename: string, content: string, type: string) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportCompany() {
+    download(
+      `${draft.id}-switchboard-demo.json`,
+      JSON.stringify({ exportedAt: new Date().toISOString(), company: draft, published, leads }, null, 2),
+      "application/json",
+    );
+    setToast("Company profile and sample leads exported");
+  }
+
+  function exportLeads() {
+    const quote = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+    const rows = [
+      ["Lead ID", "Name", "Request", "Suburb", "Fit", "Score", "Channel", "Booking", "Summary"],
+      ...leads.map((lead) => [lead.id, lead.name, lead.request, lead.suburb, lead.fit, lead.score, lead.channel, lead.booking, lead.summary]),
+    ];
+    download(`${draft.id}-sample-leads.csv`, rows.map((row) => row.map(quote).join(",")).join("\n"), "text/csv;charset=utf-8");
+    setToast("Sample lead report exported");
   }
 
   return (
@@ -242,10 +273,21 @@ export default function Home() {
             isLive={isLive}
             imported={imported}
             hasChanges={hasChanges}
+            isDirty={isDirty}
+            companies={companies}
+            activeKey={activeKey}
+            busy={busy}
             updateProfile={updateProfile}
             updateService={updateService}
             importCompany={importCompany}
             launchCompany={launchCompany}
+            saveCompany={saveCompany}
+            createCompany={createCompany}
+            selectCompany={selectCompany}
+            duplicateCompany={duplicateCompany}
+            deleteCompany={deleteCompany}
+            resetCompany={resetCompany}
+            exportCompany={exportCompany}
             copyDemoLink={copyDemoLink}
             openDemo={() => goTo("demo")}
           />
@@ -260,7 +302,7 @@ export default function Home() {
           />
         )}
         {section === "leads" && (
-          <LeadInbox leads={leads} selected={selectedLead} setSelected={setSelectedLead} />
+          <LeadInbox leads={leads} selected={selectedLead} setSelected={setSelectedLead} exportLeads={exportLeads} />
         )}
       </section>
 
@@ -287,10 +329,21 @@ type AdminProps = {
   isLive: boolean;
   imported: boolean;
   hasChanges: boolean;
+  isDirty: boolean;
+  companies: CompanyRecord[];
+  activeKey: string;
+  busy: boolean;
   updateProfile: <K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) => void;
   updateService: (index: number, value: string) => void;
   importCompany: () => void;
   launchCompany: () => void;
+  saveCompany: () => void;
+  createCompany: () => void;
+  selectCompany: (key: string) => void;
+  duplicateCompany: () => void;
+  deleteCompany: () => void;
+  resetCompany: () => void;
+  exportCompany: () => void;
   copyDemoLink: () => void;
   openDemo: () => void;
 };
@@ -301,10 +354,21 @@ function AdminView({
   isLive,
   imported,
   hasChanges,
+  isDirty,
+  companies,
+  activeKey,
+  busy,
   updateProfile,
   updateService,
   importCompany,
   launchCompany,
+  saveCompany,
+  createCompany,
+  selectCompany,
+  duplicateCompany,
+  deleteCompany,
+  resetCompany,
+  exportCompany,
   copyDemoLink,
   openDemo,
 }: AdminProps) {
@@ -326,12 +390,30 @@ function AdminView({
             <p>Import a business, tune the agent, then publish one consistent experience.</p>
           </div>
           <div className="heading-actions">
+            <button className="button secondary" onClick={saveCompany} disabled={busy || !isDirty}>Save draft</button>
             <button className="button secondary" onClick={openDemo}>Preview live demo</button>
-            <button className="button primary" onClick={launchCompany}>
+            <button className="button primary" onClick={launchCompany} disabled={busy}>
               <span className="button-spark">✦</span>{hasChanges ? "Update live demo" : "Launch demo"}
             </button>
           </div>
         </div>
+
+        <section className="company-library" aria-label="Company profile controls">
+          <label>
+            <span>Active company</span>
+            <select value={activeKey} onChange={(event) => void selectCompany(event.target.value)} disabled={busy}>
+              {companies.map((company) => <option key={company.key} value={company.key}>{company.profile.name} ({company.leadCount} leads)</option>)}
+            </select>
+          </label>
+          <div className="company-actions">
+            <button onClick={createCompany} disabled={busy}>+ New profile</button>
+            <button onClick={duplicateCompany} disabled={busy}>Duplicate</button>
+            <button onClick={exportCompany}>Export</button>
+            <button onClick={resetCompany} disabled={busy}>Reset</button>
+            <button className="danger" onClick={deleteCompany} disabled={busy || companies.length === 1}>Delete</button>
+          </div>
+          <small>{busy ? "Saving workspace..." : "Private owner workspace - stored in managed D1"}</small>
+        </section>
 
         <div className="status-strip">
           <div className="company-identity">
@@ -339,7 +421,7 @@ function AdminView({
             <div><strong>{draft.name}</strong><small>demo.switchboard.au/{draft.id}</small></div>
           </div>
           <div className="status-metric"><small>Status</small><strong><span className="live-dot" />{isLive ? "Live" : "Draft"}</strong></div>
-          <div className="status-metric"><small>Last published</small><strong>Today, 2:12pm</strong></div>
+          <div className="status-metric"><small>Storage</small><strong>Managed D1</strong></div>
           <div className="status-metric"><small>Channels</small><div className="channel-list"><span>Chat</span><span>Voice</span><span>Web</span></div></div>
           <button className="copy-link" onClick={copyDemoLink}>Copy demo link <span>↗</span></button>
         </div>
@@ -616,12 +698,12 @@ function VoicePanel({ company, close }: { company: CompanyProfile; close: () => 
   );
 }
 
-function LeadInbox({ leads, selected, setSelected }: { leads: Lead[]; selected: Lead; setSelected: (lead: Lead) => void }) {
+function LeadInbox({ leads, selected, setSelected, exportLeads }: { leads: Lead[]; selected: Lead; setSelected: (lead: Lead) => void; exportLeads: () => void }) {
   return (
     <div className="admin-view lead-view">
       <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><b>/</b>Lead inbox</div><div className="top-actions"><button className="icon-button" aria-label="Notifications">◔<i /></button><span className="avatar">TR</span></div></header>
       <div className="content-wrap">
-        <div className="page-heading"><div><span className="eyebrow">AI-qualified enquiries</span><h1>Every lead, already understood.</h1><p>Chat and phone enquiries arrive with fit, urgency and the next step attached.</p></div><button className="button secondary">Export demo report</button></div>
+        <div className="page-heading"><div><span className="eyebrow">AI-qualified enquiries</span><h1>Every lead, already understood.</h1><p>Chat and phone enquiries arrive with fit, urgency and the next step attached.</p></div><button className="button secondary" onClick={exportLeads}>Export demo report</button></div>
         <div className="lead-stats"><div><span className="stat-icon coral">◎</span><p><small>Total enquiries</small><strong>{leads.length}</strong><em>+24% this week</em></p></div><div><span className="stat-icon green">✓</span><p><small>Strong-fit leads</small><strong>{leads.filter((lead) => lead.fit === "Strong fit").length}</strong><em>Ready to action</em></p></div><div><span className="stat-icon blue">▣</span><p><small>Appointments held</small><strong>{leads.filter((lead) => lead.booking.includes("day") || lead.booking.includes("Today") || lead.booking.includes("Thursday")).length}</strong><em>Demo calendar</em></p></div></div>
         <div className="inbox-layout">
           <section className="lead-list-panel"><div className="list-toolbar"><strong>Recent enquiries</strong><div><button className="filter-active">All</button><button>Strong fit</button><button>Review</button></div></div>

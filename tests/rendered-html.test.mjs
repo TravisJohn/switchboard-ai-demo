@@ -56,7 +56,12 @@ test("contains the complete interactive demo surfaces", async () => {
   assert.match(page, /function ChatPanel\(/);
   assert.match(page, /function VoicePanel\(/);
   assert.match(page, /function LeadInbox\(/);
-  assert.match(page, /window\.localStorage\.setItem\("switchboard-published"/);
+  assert.match(page, /fetch\("\/api\/workspace"/);
+  assert.match(page, /New profile/);
+  assert.match(page, /Duplicate/);
+  assert.match(page, /Export/);
+  assert.match(page, /Reset/);
+  assert.doesNotMatch(page, /localStorage|sessionStorage/);
   assert.match(page, /navigator\.clipboard\.writeText\(link\)/);
   assert.match(css, /@media \(max-width: 1100px\)/);
   assert.match(css, /@media \(max-width: 760px\)/);
@@ -64,6 +69,27 @@ test("contains the complete interactive demo surfaces", async () => {
   assert.match(css, /\.field-grid input,[\s\S]*?font-size: 14px/);
   assert.match(css, /\.message p \{ font-size: 14px/);
   assert.match(css, /\.public-services p \{ min-height: 66px; font-size: 14px/);
+});
+
+test("uses managed D1 behind a portable workspace repository", async () => {
+  const [hosting, schema, repository, route, migration] = await Promise.all([
+    readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
+    readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
+    readFile(new URL("../db/workspace-repository.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/api/workspace/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../drizzle/0000_sturdy_vulcan.sql", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(hosting, /"d1": "DB"/);
+  assert.match(schema, /sqliteTable\(\s*"companies"/);
+  assert.match(schema, /sqliteTable\(\s*"leads"/);
+  assert.match(repository, /export interface WorkspaceRepository/);
+  assert.match(repository, /async duplicate\(key\)/);
+  assert.match(repository, /async reset\(key\)/);
+  assert.match(route, /case "publish"/);
+  assert.match(route, /case "add-lead"/);
+  assert.match(migration, /CREATE TABLE `companies`/);
+  assert.match(migration, /FOREIGN KEY \(`company_key`\)/);
 });
 
 test("has product metadata and no disposable starter preview", async () => {

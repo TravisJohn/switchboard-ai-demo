@@ -17,17 +17,19 @@ experience without contacting customers or creating real appointments.
 - Lead qualification scores and summaries
 - A lead inbox with sample enquiries
 - Responsive layouts for desktop, tablet, and mobile
-- Browser-local persistence for the published company profile
+- Managed D1 persistence for multiple company profiles and their sample leads
+- Company creation, editing, duplication, deletion, export, and reset controls
 - Product-specific Open Graph and X preview metadata
 
 ## Current boundaries
 
 - Website import is simulated and does not fetch the entered URL.
 - Chat and voice conversations are scripted demonstrations.
-- Publishing saves the company profile only in the current browser.
-- Leads created during the chat exist only for the current browser session.
+- Publishing creates a durable demo snapshot shared by the website, chat, and voice previews.
+- Sample leads are stored separately for each company and can be exported as CSV.
 - No calls, messages, CRM records, or appointments are created.
-- D1 and R2 are not enabled.
+- D1 stores demo-only company and sample lead data; R2 is not enabled.
+- Access remains restricted to the private Sites deployment owner.
 
 ## Local development
 
@@ -58,15 +60,18 @@ removal of the disposable starter preview.
 - `app/layout.tsx`: page and social-sharing metadata
 - `public/og.png`: social-sharing preview image
 - `tests/rendered-html.test.mjs`: build and rendered-output checks
-- `.openai/hosting.json`: Sites project configuration
+- `db/schema.ts`: portable company and lead schema
+- `db/workspace-repository.ts`: storage boundary for company and lead workflows
+- `app/api/workspace/route.ts`: private owner-workspace data endpoint
+- `.openai/hosting.json`: Sites project and managed D1 configuration
 
-The reusable authentication and optional D1 starter helpers remain available
-for the later production stages, but the current product UI does not use them.
+The deployment remains a private, owner-only sales tool. D1 is used only for
+non-sensitive demonstration data, and the repository boundary keeps a future
+storage migration practical.
 
 ## Next production stages
 
-1. Persist companies and leads in D1.
-2. Replace simulated website import with reviewed extraction.
-3. Connect chat to a real AI service and business knowledge base.
-4. Integrate booking, lead notifications, and CRM destinations.
-5. Add telephony, consent handling, access control, and monitoring.
+1. Replace simulated website import with reviewed extraction.
+2. Connect chat to a real AI service and business knowledge base.
+3. Integrate booking, lead notifications, and CRM destinations.
+4. Add telephony, consent handling, access control, and monitoring.
