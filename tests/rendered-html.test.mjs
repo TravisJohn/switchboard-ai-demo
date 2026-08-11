@@ -57,6 +57,9 @@ test("contains the complete interactive demo surfaces", async () => {
   assert.match(page, /function VoicePanel\(/);
   assert.match(page, /function LeadInbox\(/);
   assert.match(page, /fetch\("\/api\/workspace"/);
+  assert.match(page, /No sample leads yet/);
+  assert.match(page, /params\.set\("company", snapshot\.company\.profile\.id\)/);
+  assert.match(page, /setLeads\(previousLeads\)/);
   assert.match(page, /New profile/);
   assert.match(page, /Duplicate/);
   assert.match(page, /Export/);
@@ -72,11 +75,12 @@ test("contains the complete interactive demo surfaces", async () => {
 });
 
 test("uses managed D1 behind a portable workspace repository", async () => {
-  const [hosting, schema, repository, route, migration] = await Promise.all([
+  const [hosting, schema, repository, route, api, migration] = await Promise.all([
     readFile(new URL("../.openai/hosting.json", import.meta.url), "utf8"),
     readFile(new URL("../db/schema.ts", import.meta.url), "utf8"),
     readFile(new URL("../db/workspace-repository.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/api/workspace/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../lib/workspace-api.ts", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0000_sturdy_vulcan.sql", import.meta.url), "utf8"),
   ]);
 
@@ -86,8 +90,11 @@ test("uses managed D1 behind a portable workspace repository", async () => {
   assert.match(repository, /export interface WorkspaceRepository/);
   assert.match(repository, /async duplicate\(key\)/);
   assert.match(repository, /async reset\(key\)/);
-  assert.match(route, /case "publish"/);
-  assert.match(route, /case "add-lead"/);
+  assert.match(route, /handleWorkspacePost/);
+  assert.match(api, /case "publish"/);
+  assert.match(api, /case "add-lead"/);
+  assert.match(api, /handleWorkspacePost/);
+  assert.match(api, /WorkspaceRequestError/);
   assert.match(migration, /CREATE TABLE `companies`/);
   assert.match(migration, /FOREIGN KEY \(`company_key`\)/);
 });

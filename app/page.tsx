@@ -9,6 +9,7 @@ import {
   type Lead,
   type WorkspaceSnapshot,
 } from "../lib/workspace";
+import { companyExportJson, leadsExportCsv } from "../lib/workspace-export";
 
 type Section = "admin" | "demo" | "leads";
 
@@ -43,7 +44,7 @@ export default function Home() {
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
   const [leads, setLeads] = useState<Lead[]>(initialLeads);
-  const [selectedLead, setSelectedLead] = useState<Lead>(initialLeads[0]);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(initialLeads[0]);
   const [chatOpen, setChatOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
 
@@ -54,7 +55,7 @@ export default function Home() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
-      if (params.get("view") === "demo") setSection("demo");
+      if (params.get("view") === "demo" || params.get("view") === "leads") setSection(params.get("view") as Section);
       void loadWorkspace(params.get("company") ?? undefined);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -71,8 +72,10 @@ export default function Home() {
   function goTo(next: Section) {
     setSection(next);
     if (typeof window !== "undefined") {
-      const suffix = next === "demo" ? `?company=${published.id}&view=demo` : "";
-      window.history.replaceState({}, "", `${window.location.pathname}${suffix}`);
+      const params = new URLSearchParams();
+      params.set("company", published.id);
+      if (next !== "admin") params.set("view", next);
+      window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
     }
   }
 
@@ -83,8 +86,13 @@ export default function Home() {
     setPublished(snapshot.company.published);
     setIsLive(snapshot.company.isLive);
     setLeads(snapshot.leads);
-    setSelectedLead(snapshot.leads[0] ?? initialLeads[0]);
+    setSelectedLead(snapshot.leads[0] ?? null);
     setImported(false);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      params.set("company", snapshot.company.profile.id);
+      window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+    }
   }
 
   async function loadWorkspace(company?: string) {
@@ -136,7 +144,6 @@ export default function Home() {
     if (key === activeKey) return;
     if (isDirty && !window.confirm("Discard the unsaved edits and switch company?")) return;
     await loadWorkspace(key);
-    window.history.replaceState({}, "", window.location.pathname);
   }
 
   function updateProfile<K extends keyof CompanyProfile>(key: K, value: CompanyProfile[K]) {
@@ -194,11 +201,17 @@ export default function Home() {
   }
 
   function addLead(lead: Lead) {
+    const previousLeads = leads;
+    const previousSelectedLead = selectedLead;
     setLeads((current) => [lead, ...current.filter((item) => item.id !== lead.id)]);
     setSelectedLead(lead);
     void workspaceAction("add-lead", { lead }).then(
       () => setToast("Sample lead saved to this company"),
-      (error: unknown) => setToast(error instanceof Error ? error.message : "The sample lead could not be saved."),
+      (error: unknown) => {
+        setLeads(previousLeads);
+        setSelectedLead(previousSelectedLead);
+        setToast(error instanceof Error ? error.message : "The sample lead could not be saved.");
+      },
     );
   }
 
@@ -214,19 +227,14 @@ export default function Home() {
   function exportCompany() {
     download(
       `${draft.id}-switchboard-demo.json`,
-      JSON.stringify({ exportedAt: new Date().toISOString(), company: draft, published, leads }, null, 2),
+      companyExportJson(draft, published, leads),
       "application/json",
     );
     setToast("Company profile and sample leads exported");
   }
 
   function exportLeads() {
-    const quote = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
-    const rows = [
-      ["Lead ID", "Name", "Request", "Suburb", "Fit", "Score", "Channel", "Booking", "Summary"],
-      ...leads.map((lead) => [lead.id, lead.name, lead.request, lead.suburb, lead.fit, lead.score, lead.channel, lead.booking, lead.summary]),
-    ];
-    download(`${draft.id}-sample-leads.csv`, rows.map((row) => row.map(quote).join(",")).join("\n"), "text/csv;charset=utf-8");
+    download(`${draft.id}-sample-leads.csv`, leadsExportCsv(leads), "text/csv;charset=utf-8");
     setToast("Sample lead report exported");
   }
 
@@ -698,7 +706,7 @@ function VoicePanel({ company, close }: { company: CompanyProfile; close: () => 
   );
 }
 
-function LeadInbox({ leads, selected, setSelected, exportLeads }: { leads: Lead[]; selected: Lead; setSelected: (lead: Lead) => void; exportLeads: () => void }) {
+function LeadInbox({ leads, selected, setSelected, exportLeads }: { leads: Lead[]; selected: Lead | null; setSelected: (lead: Lead) => void; exportLeads: () => void }) {
   return (
     <div className="admin-view lead-view">
       <header className="topbar"><div className="breadcrumbs"><span>Workspace</span><b>/</b>Lead inbox</div><div className="top-actions"><button className="icon-button" aria-label="Notifications">◔<i /></button><span className="avatar">TR</span></div></header>
@@ -707,9 +715,9 @@ function LeadInbox({ leads, selected, setSelected, exportLeads }: { leads: Lead[
         <div className="lead-stats"><div><span className="stat-icon coral">◎</span><p><small>Total enquiries</small><strong>{leads.length}</strong><em>+24% this week</em></p></div><div><span className="stat-icon green">✓</span><p><small>Strong-fit leads</small><strong>{leads.filter((lead) => lead.fit === "Strong fit").length}</strong><em>Ready to action</em></p></div><div><span className="stat-icon blue">▣</span><p><small>Appointments held</small><strong>{leads.filter((lead) => lead.booking.includes("day") || lead.booking.includes("Today") || lead.booking.includes("Thursday")).length}</strong><em>Demo calendar</em></p></div></div>
         <div className="inbox-layout">
           <section className="lead-list-panel"><div className="list-toolbar"><strong>Recent enquiries</strong><div><button className="filter-active">All</button><button>Strong fit</button><button>Review</button></div></div>
-            <div className="lead-list">{leads.map((lead) => <button key={lead.id} className={selected.id === lead.id ? "lead-row selected" : "lead-row"} onClick={() => setSelected(lead)}><span className="lead-avatar">{lead.initials}</span><span className="lead-main"><strong>{lead.name}</strong><small>{lead.request} • {lead.suburb}</small></span><span className={lead.fit === "Strong fit" ? "fit-pill strong" : "fit-pill possible"}>{lead.fit}</span><span className="lead-score">{lead.score}<small>/100</small></span><span className="lead-channel">{lead.channel}</span><time>{lead.time}</time></button>)}</div>
+            <div className="lead-list">{leads.length ? leads.map((lead) => <button key={lead.id} className={selected?.id === lead.id ? "lead-row selected" : "lead-row"} onClick={() => setSelected(lead)}><span className="lead-avatar">{lead.initials}</span><span className="lead-main"><strong>{lead.name}</strong><small>{lead.request} • {lead.suburb}</small></span><span className={lead.fit === "Strong fit" ? "fit-pill strong" : "fit-pill possible"}>{lead.fit}</span><span className="lead-score">{lead.score}<small>/100</small></span><span className="lead-channel">{lead.channel}</span><time>{lead.time}</time></button>) : <div className="lead-empty"><strong>No sample leads yet</strong><p>Complete a demonstration chat to add the first enquiry for this company.</p></div>}</div>
           </section>
-          <aside className="lead-detail"><div className="detail-top"><span className="lead-avatar large">{selected.initials}</span><div><small>{selected.id}</small><h2>{selected.name}</h2><p>{selected.request} • {selected.suburb}</p></div><button>•••</button></div><div className="assessment"><div><span className={selected.fit === "Strong fit" ? "assessment-check" : "assessment-check possible-check"}>✓</span><p><small>AI FIT ASSESSMENT</small><strong>{selected.fit}</strong></p><b>{selected.score}</b></div><p>{selected.summary}</p></div><div className="detail-grid"><div><small>CHANNEL</small><strong>{selected.channel}</strong></div><div><small>REQUESTED TIME</small><strong>{selected.booking}</strong></div><div><small>SERVICE</small><strong>{selected.request}</strong></div><div><small>LOCATION</small><strong>{selected.suburb}, NSW</strong></div></div><div className="next-action"><small>RECOMMENDED NEXT ACTION</small><strong>{selected.fit === "Strong fit" ? "Confirm the demonstration booking" : "Review service area and call back"}</strong><p>The agent has collected the key details. No real customer contact will be made in demo mode.</p></div><button className="detail-primary">Mark as contacted</button><button className="detail-secondary">View conversation</button></aside>
+          {selected ? <aside className="lead-detail"><div className="detail-top"><span className="lead-avatar large">{selected.initials}</span><div><small>{selected.id}</small><h2>{selected.name}</h2><p>{selected.request} • {selected.suburb}</p></div><button>•••</button></div><div className="assessment"><div><span className={selected.fit === "Strong fit" ? "assessment-check" : "assessment-check possible-check"}>✓</span><p><small>AI FIT ASSESSMENT</small><strong>{selected.fit}</strong></p><b>{selected.score}</b></div><p>{selected.summary}</p></div><div className="detail-grid"><div><small>CHANNEL</small><strong>{selected.channel}</strong></div><div><small>REQUESTED TIME</small><strong>{selected.booking}</strong></div><div><small>SERVICE</small><strong>{selected.request}</strong></div><div><small>LOCATION</small><strong>{selected.suburb}, NSW</strong></div></div><div className="next-action"><small>RECOMMENDED NEXT ACTION</small><strong>{selected.fit === "Strong fit" ? "Confirm the demonstration booking" : "Review service area and call back"}</strong><p>The agent has collected the key details. No real customer contact will be made in demo mode.</p></div><button className="detail-primary">Mark as contacted</button><button className="detail-secondary">View conversation</button></aside> : <aside className="lead-detail lead-empty-detail"><strong>No lead selected</strong><p>This company does not have any sample enquiries yet.</p></aside>}
         </div>
       </div>
     </div>

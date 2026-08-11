@@ -9,6 +9,7 @@ import {
   type Lead,
   type WorkspaceSnapshot,
 } from "../lib/workspace";
+import { WorkspaceRequestError } from "../lib/workspace-api";
 
 export interface WorkspaceRepository {
   getSnapshot(company?: string): Promise<WorkspaceSnapshot>;
@@ -103,28 +104,23 @@ async function availableSlug(requested: string, excludeKey?: string) {
   return `${base}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-async function seedLeads(companyKey: string, sampleLeads: Lead[] = initialLeads) {
-  const db = await getDb();
-  if (sampleLeads.length) {
-    await db.insert(leads).values(sampleLeads.map((lead) => leadValues(companyKey, lead)));
-  }
-}
-
 async function ensureSeeded() {
   const db = await getDb();
   const [{ value }] = await db.select({ value: count() }).from(companies);
   if (value > 0) return;
 
   const key = "company-harbour-pine";
-  await db.insert(companies).values({
-    key,
-    ...profileValues(starterProfile),
-    publishedProfile: starterProfile,
-    baselineProfile: starterProfile,
-    isLive: true,
-    publishedAt: new Date().toISOString(),
-  });
-  await seedLeads(key);
+  await db.batch([
+    db.insert(companies).values({
+      key,
+      ...profileValues(starterProfile),
+      publishedProfile: starterProfile,
+      baselineProfile: starterProfile,
+      isLive: true,
+      publishedAt: new Date().toISOString(),
+    }).onConflictDoNothing(),
+    db.insert(leads).values(initialLeads.map((lead) => leadValues(key, lead))).onConflictDoNothing(),
+  ]);
 }
 
 async function companyRecords(): Promise<CompanyRecord[]> {
@@ -150,7 +146,10 @@ async function snapshot(company?: string): Promise<WorkspaceSnapshot> {
   await ensureSeeded();
   const db = await getDb();
   const records = await companyRecords();
-  const selected = records.find((item) => item.key === company || item.profile.id === company) ?? records[0];
+  const selected = company
+    ? records.find((item) => item.key === company || item.profile.id === company)
+    : records[0];
+  if (company && !selected) throw new WorkspaceRequestError(404, "Company profile not found.");
   if (!selected) throw new Error("No company profiles are available.");
   const leadRows = await db.select().from(leads).where(eq(leads.companyKey, selected.key)).orderBy(desc(leads.createdAt), desc(leads.displayId));
   return { companies: records, company: selected, leads: leadRows.map(leadFromRow) };
@@ -165,14 +164,16 @@ export function createWorkspaceRepository(): WorkspaceRepository {
       const db = await getDb();
       const key = `company-${crypto.randomUUID()}`;
       const created = { ...profile, id: await availableSlug(profile.id) };
-      await db.insert(companies).values({
-        key,
-        ...profileValues(created),
-        publishedProfile: created,
-        baselineProfile: created,
-        isLive: false,
-      });
-      await seedLeads(key);
+      await db.batch([
+        db.insert(companies).values({
+          key,
+          ...profileValues(created),
+          publishedProfile: created,
+          baselineProfile: created,
+          isLive: false,
+        }),
+        db.insert(leads).values(initialLeads.map((lead) => leadValues(key, lead))),
+      ]);
       return snapshot(key);
     },
 
@@ -180,7 +181,7 @@ export function createWorkspaceRepository(): WorkspaceRepository {
       await ensureSeeded();
       const db = await getDb();
       const [current] = await db.select().from(companies).where(eq(companies.key, key)).limit(1);
-      if (!current) throw new Error("Company profile not found.");
+      if (!current) throw new WorkspaceRequestError(404, "Company profile not found.");
       const saved = { ...profile, id: await availableSlug(profile.id, key) };
       const now = new Date().toISOString();
       await db.update(companies).set({
@@ -195,7 +196,7 @@ export function createWorkspaceRepository(): WorkspaceRepository {
       await ensureSeeded();
       const db = await getDb();
       const [source] = await db.select().from(companies).where(eq(companies.key, key)).limit(1);
-      if (!source) throw new Error("Company profile not found.");
+      if (!source) throw new WorkspaceRequestError(404, "Company profile not found.");
       const duplicateKey = `company-${crypto.randomUUID()}`;
       const profile = profileFromRow(source);
       const duplicate = {
@@ -204,7 +205,7 @@ export function createWorkspaceRepository(): WorkspaceRepository {
         name: `${profile.name} copy`,
         services: [...profile.services],
       };
-      await db.insert(companies).values({
+      const companyInsert = db.insert(companies).values({
         key: duplicateKey,
         ...profileValues(duplicate),
         publishedProfile: duplicate,
@@ -212,15 +213,24 @@ export function createWorkspaceRepository(): WorkspaceRepository {
         isLive: false,
       });
       const sourceLeads = await db.select().from(leads).where(eq(leads.companyKey, key));
-      await seedLeads(duplicateKey, sourceLeads.map(leadFromRow));
+      if (sourceLeads.length) {
+        await db.batch([
+          companyInsert,
+          db.insert(leads).values(sourceLeads.map((lead) => leadValues(duplicateKey, leadFromRow(lead)))),
+        ]);
+      } else {
+        await companyInsert;
+      }
       return snapshot(duplicateKey);
     },
 
     async delete(key) {
       await ensureSeeded();
       const db = await getDb();
+      const [existing] = await db.select({ key: companies.key }).from(companies).where(eq(companies.key, key)).limit(1);
+      if (!existing) throw new WorkspaceRequestError(404, "Company profile not found.");
       const [{ value }] = await db.select({ value: count() }).from(companies);
-      if (value <= 1) throw new Error("Keep at least one company profile in the workspace.");
+      if (value <= 1) throw new WorkspaceRequestError(409, "Keep at least one company profile in the workspace.");
       await db.delete(companies).where(eq(companies.key, key));
       return snapshot();
     },
@@ -229,26 +239,32 @@ export function createWorkspaceRepository(): WorkspaceRepository {
       await ensureSeeded();
       const db = await getDb();
       const [company] = await db.select().from(companies).where(eq(companies.key, key)).limit(1);
-      if (!company) throw new Error("Company profile not found.");
+      if (!company) throw new WorkspaceRequestError(404, "Company profile not found.");
       const baseline = company.baselineProfile;
       const now = new Date().toISOString();
-      await db.delete(leads).where(eq(leads.companyKey, key));
-      await db.update(companies).set({
-        ...profileValues(baseline),
-        publishedProfile: baseline,
-        isLive: true,
-        updatedAt: now,
-        publishedAt: now,
-      }).where(eq(companies.key, key));
-      await seedLeads(key);
+      await db.batch([
+        db.delete(leads).where(eq(leads.companyKey, key)),
+        db.update(companies).set({
+          ...profileValues(baseline),
+          publishedProfile: baseline,
+          isLive: true,
+          updatedAt: now,
+          publishedAt: now,
+        }).where(eq(companies.key, key)),
+        db.insert(leads).values(initialLeads.map((lead) => leadValues(key, lead))),
+      ]);
       return snapshot(key);
     },
 
     async addLead(key, lead) {
       await ensureSeeded();
       const db = await getDb();
-      await db.delete(leads).where(and(eq(leads.companyKey, key), eq(leads.displayId, lead.id)));
-      await db.insert(leads).values(leadValues(key, lead));
+      const [company] = await db.select({ key: companies.key }).from(companies).where(eq(companies.key, key)).limit(1);
+      if (!company) throw new WorkspaceRequestError(404, "Company profile not found.");
+      await db.batch([
+        db.delete(leads).where(and(eq(leads.companyKey, key), eq(leads.displayId, lead.id))),
+        db.insert(leads).values(leadValues(key, lead)),
+      ]);
       return snapshot(key);
     },
   };
